@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -299,6 +300,9 @@ fun HermesInboxApp(
     // Item Reader full-screen surface (with clean Back return to Inbox/Activity)
     val activeItemId = openItemId
     if (activeItemId != null) {
+        BackHandler(enabled = editingRuleJob == null) {
+            openItemId = null
+        }
         val item by db.itemsDao().observeById(activeItemId).collectAsState(initial = null)
         val prov by db.rulesDao().observeLatestEventForItem(activeItemId).collectAsState(initial = null)
         val itemJob = remember(item, jobs) {
@@ -359,6 +363,7 @@ fun HermesInboxApp(
     }
 
     if (showSearch) {
+        BackHandler { showSearch = false }
         SearchOverlay(
             query = searchQuery,
             results = searchResults,
@@ -381,6 +386,7 @@ fun HermesInboxApp(
     }
 
     if (showUsage) {
+        BackHandler { showUsage = false }
         LaunchedEffect(Unit) { usageData = sync.fetchUsage(30) }
         UsageOverlay(usage = usageData, onClose = { showUsage = false })
         return
@@ -398,6 +404,10 @@ fun HermesInboxApp(
         TopTab.DIGESTS -> if (digestsFilter == DigestsFilter.ALL) "Digests" else digestsFilter.label
         TopTab.ACTIVITY -> "Activity"
         else -> ""
+    }
+
+    BackHandler(enabled = currentTab != TopTab.INBOX && editingRuleJob == null && !confirmMarkAllRead) {
+        currentTab = TopTab.INBOX
     }
 
     Scaffold(
