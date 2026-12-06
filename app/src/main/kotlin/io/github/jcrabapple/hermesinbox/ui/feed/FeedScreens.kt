@@ -70,6 +70,7 @@ import java.util.Locale
 enum class InboxFilter(val label: String) {
     ALL("All"),
     ATTENTION("Attention"),
+    KANBAN("Kanban"),
     FILES("Files"),
     STARRED("Starred"),
     SNOOZED("Snoozed"),
@@ -88,6 +89,7 @@ fun InboxScreen(
     activeFilter: InboxFilter,
     onSelectFilter: (InboxFilter) -> Unit,
     attentionCount: Int,
+    kanbanUnreadCount: Int = 0,
     matrixImmediateJobs: List<JobEntity>,
     needsReviewJobs: List<JobEntity>,
     onSwitchMatrixToFailures: () -> Unit,
@@ -111,10 +113,10 @@ fun InboxScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             InboxFilter.entries.forEach { filter ->
-                val label = if (filter == InboxFilter.ATTENTION && attentionCount > 0) {
-                    "${filter.label} $attentionCount"
-                } else {
-                    filter.label
+                val label = when {
+                    filter == InboxFilter.ATTENTION && attentionCount > 0 -> "${filter.label} $attentionCount"
+                    filter == InboxFilter.KANBAN && kanbanUnreadCount > 0 -> "${filter.label} $kanbanUnreadCount"
+                    else -> filter.label
                 }
                 FilterChip(
                     selected = activeFilter == filter,

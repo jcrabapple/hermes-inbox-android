@@ -60,14 +60,25 @@ class InboxDatabaseTest {
                     groupKey = "notes", groupLabel = "Notes",
                     profile = "default", ts = now + 10, rev = 3, lane = "results",
                 ),
+                ItemEntity(
+                    id = 4L, serverId = "srv1", source = "kanban",
+                    title = "Kanban task completed", summary = "Shipped PR",
+                    body = "Kanban details",
+                    status = "completed", attention = false, noise = false,
+                    groupKey = "board-1", groupLabel = "Board 1",
+                    profile = "default", ts = now + 20, rev = 4, lane = "results",
+                ),
             )
         )
 
         val results = db.itemsDao().observeResults(now + 20).first()
+        val kanban = db.itemsDao().observeKanban(now + 20).first()
         val activity = db.itemsDao().observeActivity(now + 20).first()
         assertEquals(listOf(3L, 1L), results.map { it.id })
+        assertEquals(listOf(4L), kanban.map { it.id })
         assertEquals(listOf(2L), activity.map { it.id })
         assertEquals(2, db.itemsDao().observeResultsUnreadCount(now + 20).first())
+        assertEquals(1, db.itemsDao().observeKanbanUnreadCount(now + 20).first())
 
         // FTS4 search finds across both lanes
         val hits = db.itemsDao().searchFts("Checksum*")

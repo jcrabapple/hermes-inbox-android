@@ -159,8 +159,8 @@ class SyncCoordinator(
             var cursorRev = srv.lastSyncRev
             var rulesVersion = srv.rulesVersion
             var pages = 0
-            while (pages < 10) {
-                val delta = api.syncDelta(sinceRev = cursorRev, limit = 200)
+            while (pages < 40) {
+                val delta = api.syncDelta(sinceRev = cursorRev, limit = 500)
                 if (delta.items.isNotEmpty()) {
                     database.itemsDao().upsertAll(
                         delta.items.map { dto ->

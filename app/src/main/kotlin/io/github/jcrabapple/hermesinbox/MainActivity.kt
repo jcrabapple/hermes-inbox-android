@@ -229,6 +229,7 @@ fun HermesInboxApp(
 
     val nowEpoch = remember(syncHealth.lastSyncMs) { System.currentTimeMillis() / 1000.0 }
     val resultsItems by db.itemsDao().observeResults(nowEpoch).collectAsState(initial = emptyList())
+    val kanbanItems by db.itemsDao().observeKanban(nowEpoch).collectAsState(initial = emptyList())
     val attentionItems by db.itemsDao().observeAttention(nowEpoch).collectAsState(initial = emptyList())
     val fileItems by db.itemsDao().observeFiles(nowEpoch).collectAsState(initial = emptyList())
     val starredItems by db.itemsDao().observeStarred(nowEpoch).collectAsState(initial = emptyList())
@@ -236,6 +237,7 @@ fun HermesInboxApp(
     val archivedItems by db.itemsDao().observeArchived().collectAsState(initial = emptyList())
     val activityItems by db.itemsDao().observeActivity(nowEpoch).collectAsState(initial = emptyList())
     val unreadResultsCount by db.itemsDao().observeResultsUnreadCount(nowEpoch).collectAsState(initial = 0)
+    val kanbanUnreadCount by db.itemsDao().observeKanbanUnreadCount(nowEpoch).collectAsState(initial = 0)
     val attentionUnreadCount by db.itemsDao().observeAttentionUnreadCount(nowEpoch).collectAsState(initial = 0)
     val jobs by db.jobsDao().observeAll().collectAsState(initial = emptyList())
     val brokenJobsCount by db.jobsDao().observeBrokenCount().collectAsState(initial = 0)
@@ -245,6 +247,7 @@ fun HermesInboxApp(
     val visibleInboxItems = when (inboxFilter) {
         InboxFilter.ALL -> resultsItems
         InboxFilter.ATTENTION -> attentionItems
+        InboxFilter.KANBAN -> kanbanItems
         InboxFilter.FILES -> fileItems
         InboxFilter.STARRED -> starredItems
         InboxFilter.SNOOZED -> snoozedItems
@@ -415,6 +418,7 @@ fun HermesInboxApp(
                         activeFilter = inboxFilter,
                         onSelectFilter = { inboxFilter = it },
                         attentionCount = attentionUnreadCount,
+                        kanbanUnreadCount = kanbanUnreadCount,
                         matrixImmediateJobs = matrixImmediateJobs,
                         needsReviewJobs = needsReviewJobs,
                         onSwitchMatrixToFailures = {

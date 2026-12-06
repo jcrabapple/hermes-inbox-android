@@ -41,11 +41,19 @@ interface ServerDao {
 interface ItemsDao {
     @Query(
         """SELECT * FROM items
-           WHERE lane = 'results' AND archived = 0
+           WHERE lane = 'results' AND source != 'kanban' AND archived = 0
              AND (snoozedUntil IS NULL OR snoozedUntil <= :nowEpoch)
            ORDER BY ts DESC, id DESC"""
     )
     fun observeResults(nowEpoch: Double): Flow<List<ItemEntity>>
+
+    @Query(
+        """SELECT * FROM items
+           WHERE source = 'kanban' AND archived = 0
+             AND (snoozedUntil IS NULL OR snoozedUntil <= :nowEpoch)
+           ORDER BY ts DESC, id DESC"""
+    )
+    fun observeKanban(nowEpoch: Double): Flow<List<ItemEntity>>
 
     @Query(
         """SELECT * FROM items
@@ -90,10 +98,17 @@ interface ItemsDao {
 
     @Query(
         """SELECT COUNT(*) FROM items
-           WHERE lane = 'results' AND archived = 0 AND read = 0
+           WHERE lane = 'results' AND source != 'kanban' AND archived = 0 AND read = 0
              AND (snoozedUntil IS NULL OR snoozedUntil <= :nowEpoch)"""
     )
     fun observeResultsUnreadCount(nowEpoch: Double): Flow<Int>
+
+    @Query(
+        """SELECT COUNT(*) FROM items
+           WHERE source = 'kanban' AND archived = 0 AND read = 0
+             AND (snoozedUntil IS NULL OR snoozedUntil <= :nowEpoch)"""
+    )
+    fun observeKanbanUnreadCount(nowEpoch: Double): Flow<Int>
 
     @Query(
         """SELECT COUNT(*) FROM items
