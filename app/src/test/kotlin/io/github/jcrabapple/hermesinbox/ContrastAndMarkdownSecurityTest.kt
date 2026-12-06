@@ -172,4 +172,44 @@ class ContrastAndMarkdownSecurityTest {
         assertTrue(doc.contains("hermes-inbox-base"))
         assertTrue(doc.contains("border-radius: 8px"))
     }
+
+    @Test
+    fun darkModeHtmlAdapterRemapsLightEmailColorsAndKeepsLayoutTablesBorderless() {
+        val hnEmail = """
+            <!DOCTYPE html>
+            <html>
+            <head><meta charset="utf-8"><title>Weekly HN Report</title></head>
+            <body style="max-width:640px;margin:0 auto;padding:20px;color:#1a1a1a;">
+              <h2 style="color:#1a1a1a;border-bottom:2px solid #ff6600;padding-bottom:8px;">Weekly HN</h2>
+              <table style="width:100%;border-collapse:collapse;">
+                <tr>
+                  <td style="padding:12px 0; border-bottom:1px solid #eee;">
+                    <div style="color:#666;">AI/ML</div>
+                    <a href="https://example.com/hn" style="color:#1a1a1a;text-decoration:none;">Story Title</a>
+                    <div style="color:#444;">Story summary</div>
+                  </td>
+                </tr>
+              </table>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val darkDoc = RichContentBuilder.buildDocument(hnEmail, darkTheme = true, forceLightPaper = false, forceHtml = true)
+        // Dark text colors (#1a1a1a, #444, #666) must be lifted to legible light colors on dark canvas
+        assertTrue(!darkDoc.contains("color:#1a1a1a", ignoreCase = true))
+        assertTrue(darkDoc.contains("color:#EAECEF", ignoreCase = true))
+        assertTrue(darkDoc.contains("color:#CED5E0", ignoreCase = true))
+        assertTrue(darkDoc.contains("color:#AAB4C4", ignoreCase = true))
+        // Saturated HN orange accent border stays intact; light #eee divider adapts to dark hairline
+        assertTrue(darkDoc.contains("#ff6600", ignoreCase = true))
+        assertTrue(!darkDoc.contains("#eee", ignoreCase = true))
+        assertTrue(darkDoc.contains("#2B3245", ignoreCase = true))
+        // Raw HTML layout tables must NOT receive forced 1px grid box borders
+        assertTrue(!darkDoc.contains("border: 1px solid #353C52"))
+
+        // Light paper toggle preserves original author colors untouched
+        val lightDoc = RichContentBuilder.buildDocument(hnEmail, darkTheme = true, forceLightPaper = true, forceHtml = true)
+        assertTrue(lightDoc.contains("color:#1a1a1a", ignoreCase = true))
+        assertTrue(lightDoc.contains("border-bottom:1px solid #eee", ignoreCase = true))
+    }
 }
