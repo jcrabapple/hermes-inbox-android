@@ -3,10 +3,10 @@ package io.github.jcrabapple.hermesinbox.ui.reader
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,10 +14,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
@@ -42,9 +41,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.jcrabapple.hermesinbox.database.entity.ItemEntity
 import io.github.jcrabapple.hermesinbox.database.entity.NotificationEventEntity
 import io.github.jcrabapple.hermesinbox.network.model.DiffDto
@@ -72,12 +76,36 @@ fun ItemReaderScreen(
     val screenWidth = LocalConfiguration.current.screenWidthDp
     val hPad = if (screenWidth < 360) 12.dp else 16.dp
     val dualGutter = screenWidth >= 360
+    val darkTheme = isSystemInDarkTheme()
     var softWrapDiff by remember { mutableStateOf(true) }
     var showTechnical by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showRawSource by remember { mutableStateOf(false) }
+    var forceLightPaper by remember { mutableStateOf(false) }
 
-    val blocks = remember(item?.body) {
-        SafeMarkdownParser.parseBlocks(item?.body.orEmpty())
+    val rawBody = item?.body.orEmpty().ifBlank { item?.summary.orEmpty() }
+    val isHtmlArtifact = remember(item?.source, item?.extraJson) {
+        item?.source == "artifact" && (
+            item.extraJson.contains("text/html", ignoreCase = true) ||
+                item.extraJson.contains("image/svg+xml", ignoreCase = true)
+            )
+    }
+    val looksHtml = remember(rawBody, isHtmlArtifact) {
+        isHtmlArtifact || RichContentBuilder.looksLikeHtml(rawBody)
+    }
+    val htmlDocument = remember(rawBody, darkTheme, forceLightPaper, isHtmlArtifact) {
+        if (rawBody.isBlank()) ""
+        else RichContentBuilder.buildDocument(
+            rawBody = rawBody,
+            darkTheme = darkTheme,
+            forceLightPaper = forceLightPaper,
+            forceHtml = isHtmlArtifact,
+        )
+    }
+    val webBgArgb = if (darkTheme && !forceLightPaper) {
+        MaterialTheme.colorScheme.surface.toArgb()
+    } else {
+        Color.White.toArgb()
     }
     val diff = remember(item?.diffJson) {
         item?.diffJson?.let { runCatching { InboxJson.decodeFromString(DiffDto.serializer(), it) }.getOrNull() }
@@ -113,6 +141,16 @@ fun ItemReaderScreen(
                             Icon(Icons.Default.MoreVert, contentDescription = "More actions")
                         }
                         DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                            if (darkTheme && looksHtml) {
+                                DropdownMenuItem(
+                                    text = { Text(if (forceLightPaper) "Use Dark Theme Canvas" else "View on Light Paper") },
+                                    onClick = { showMoreMenu = false; forceLightPaper = !forceLightPaper },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(if (showRawSource) "Rendered View" else "View Raw Source") },
+                                onClick = { showMoreMenu = false; showRawSource = !showRawSource },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Mark Unread") },
                                 onClick = { showMoreMenu = false; onMarkUnread() },
@@ -173,105 +211,125 @@ fun ItemReaderScreen(
                 modifier = Modifier.fillMaxSize().padding(innerPadding),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                LazyColumn(
-                    modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = hPad, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 720.dp)
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = hPad, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     // 2-line untruncated Title
-                    item(key = "title") {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
 
                     // 1-line Provenance strip ("Why did this fire / get held?")
                     if (provenance != null) {
-                        item(key = "provenance") {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = "${provenance.decision.replace('_', ' ')} · ${provenance.reason} · ${provenance.channel}",
-                                    style = TabularMonoStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    // Diff card ABOVE Run details (single-gutter <360dp, dual-gutter >=360dp)
-                    if (diff != null && (diff.addedN > 0 || diff.removedN > 0)) {
-                        item(key = "diff-card") {
-                            DiffSectionCard(
-                                diff = diff,
-                                dualGutter = dualGutter,
-                                softWrap = softWrapDiff,
-                                onToggleSoftWrap = { softWrapDiff = !softWrapDiff },
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "${provenance.decision.replace('_', ' ')} · ${provenance.reason} · ${provenance.channel}",
+                                style = TabularMonoStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             )
                         }
                     }
 
-                    // Lazy AST Markdown blocks
-                    if (blocks.isEmpty()) {
-                        item(key = "fallback-summary") {
+                    // Diff card ABOVE body (single-gutter <360dp, dual-gutter >=360dp)
+                    if (diff != null && (diff.addedN > 0 || diff.removedN > 0)) {
+                        DiffSectionCard(
+                            diff = diff,
+                            dualGutter = dualGutter,
+                            softWrap = softWrapDiff,
+                            onToggleSoftWrap = { softWrapDiff = !softWrapDiff },
+                        )
+                    }
+
+                    // Rich HTML / CSS / GFM Markdown renderer (zero-JS, network-blocked sandbox)
+                    if (rawBody.isBlank()) {
+                        Text(
+                            text = "(No body content)",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (showRawSource) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .horizontalScroll(rememberScrollState())
+                                .padding(12.dp),
+                        ) {
                             Text(
-                                text = item.summary.ifBlank { "(No body content)" },
-                                style = MaterialTheme.typography.bodyLarge,
+                                text = rawBody,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     } else {
-                        items(blocks.size, key = { "md-$it" }) { idx ->
-                            MarkdownBlockItem(block = blocks[idx], onOpenUrl = onOpenUrl)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (darkTheme && !forceLightPaper) MaterialTheme.colorScheme.surface else Color.White,
+                            border = if (forceLightPaper) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            RichHtmlWebView(
+                                htmlDocument = htmlDocument,
+                                backgroundColorArgb = webBgArgb,
+                                onOpenUrl = onOpenUrl,
+                                modifier = Modifier.fillMaxWidth().padding(if (forceLightPaper) 8.dp else 0.dp),
+                            )
                         }
                     }
 
                     // Model & Cost summary + Collapsed Technical Details disclosure
-                    item(key = "technical-details") {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (item.model != null || item.costUsd != null) {
-                                Text(
-                                    text = buildString {
-                                        if (item.model != null) append("Model: ${item.model}")
-                                        if (item.costUsd != null) {
-                                            if (isNotEmpty()) append(" · ")
-                                            append(String.format(Locale.US, "$%.4f", item.costUsd))
-                                        }
-                                        if (item.tokensIn != null || item.tokensOut != null) {
-                                            append(" · ${item.tokensIn ?: 0} in / ${item.tokensOut ?: 0} out")
-                                        }
-                                    },
-                                    style = TabularMonoStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { showTechnical = !showTechnical },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text(if (showTechnical) "Hide technical details" else "Technical details")
-                            }
-                            if (showTechnical) {
-                                Text(
-                                    text = "ID: ${item.id} · Profile: ${item.profile} · Group: ${item.groupKey} · Lane: ${item.lane}",
-                                    style = TabularMonoStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (item.model != null || item.costUsd != null) {
+                            Text(
+                                text = buildString {
+                                    if (item.model != null) append("Model: ${item.model}")
+                                    if (item.costUsd != null) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append(String.format(Locale.US, "$%.4f", item.costUsd))
+                                    }
+                                    if (item.tokensIn != null || item.tokensOut != null) {
+                                        append(" · ${item.tokensIn ?: 0} in / ${item.tokensOut ?: 0} out")
+                                    }
+                                },
+                                style = TabularMonoStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { showTechnical = !showTechnical },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(if (showTechnical) "Hide technical details" else "Technical details")
+                        }
+                        if (showTechnical) {
+                            Text(
+                                text = "ID: ${item.id} · Profile: ${item.profile} · Group: ${item.groupKey} · Lane: ${item.lane}",
+                                style = TabularMonoStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

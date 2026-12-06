@@ -351,7 +351,19 @@ class SyncCoordinator(
             val diffJson = detail.diff?.let {
                 InboxJson.encodeToString(io.github.jcrabapple.hermesinbox.network.model.DiffDto.serializer(), it)
             }
-            database.itemsDao().updateDetail(itemId, detail.body, diffJson, detail.tokensIn, detail.tokensOut)
+            var body = detail.body
+            // For HTML/SVG artifacts, also load the file content (up to 2MB) for inline sandboxed rendering.
+            if (detail.source == "artifact") {
+                val mime = detail.extra["mime"]?.toString()?.trim('"')?.lowercase().orEmpty()
+                val exists = detail.extra["exists"]?.toString() != "false"
+                if (exists && (mime == "text/html" || mime == "application/xhtml+xml" || mime == "image/svg+xml")) {
+                    val htmlFile = runCatching { api.getItemFileText(itemId) }.getOrNull()
+                    if (!htmlFile.isNullOrBlank()) {
+                        body = htmlFile
+                    }
+                }
+            }
+            database.itemsDao().updateDetail(itemId, body, diffJson, detail.tokensIn, detail.tokensOut)
             detail
         }.getOrNull()
     }

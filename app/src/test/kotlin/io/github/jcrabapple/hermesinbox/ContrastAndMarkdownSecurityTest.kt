@@ -6,6 +6,8 @@ import io.github.jcrabapple.hermesinbox.network.model.PushPayloadDto
 import io.github.jcrabapple.hermesinbox.network.model.PushPayloadJobDto
 import io.github.jcrabapple.hermesinbox.push.InboxNotificationPoster
 import io.github.jcrabapple.hermesinbox.ui.reader.MarkdownBlock
+import io.github.jcrabapple.hermesinbox.ui.reader.RichContentBuilder
+import io.github.jcrabapple.hermesinbox.ui.reader.SafeHtmlSanitizer
 import io.github.jcrabapple.hermesinbox.ui.reader.SafeMarkdownParser
 import io.github.jcrabapple.hermesinbox.ui.theme.DarkColorScheme
 import io.github.jcrabapple.hermesinbox.ui.theme.DarkExtendedColors
@@ -115,5 +117,59 @@ class ContrastAndMarkdownSecurityTest {
 
         val uPair = Uri.parse("hermesinbox://pair?url=https%3A%2F%2Finbox.example.com&code=hp_abc123")
         assertEquals(DeepLinkTarget.OpenPair("https://inbox.example.com", "hp_abc123"), parseDeepLink(uPair))
+    }
+
+    @Test
+    fun richHtmlCssAndGfmMarkdownSanitizerPreservesStylingAndStripsThreats() {
+        // GFM Markdown table -> HTML <table> with Instrument Deck CSS
+        val md = """
+            # Weekly Digest
+
+            | Job | Status |
+            | --- | --- |
+            | Backup | OK |
+
+            ~~old~~ and [Safe](https://example.com)
+        """.trimIndent()
+        val mdDoc = RichContentBuilder.buildDocument(md, darkTheme = true)
+        assertTrue(mdDoc.contains("<table>"))
+        assertTrue(mdDoc.contains("<th>Job</th>"))
+        assertTrue(mdDoc.contains("hermes-inbox-base"))
+
+        // Styled HTML/CSS email preserves <style> & inline style while stripping <script>, on*, @import, url(https), javascript:, hermesinbox://
+        val emailHtml = """
+            <!DOCTYPE html>
+            <html>
+            <head>
+              <style>
+                @import url("https://evil.test/track.css");
+                .card { background: url(https://evil.test/px.png); border-radius: 8px; padding: 12px; }
+              </style>
+              <script>alert("xss")</script>
+            </head>
+            <body>
+              <div class="card" onclick="steal()" style="color: #222222">
+                <a href="javascript:alert(1)">Bad</a>
+                <a href="hermesinbox://item/99">Internal</a>
+                <a href="https://example.com/news">Good</a>
+              </div>
+            </body>
+            </html>
+        """.trimIndent()
+        assertTrue(RichContentBuilder.looksLikeHtml(emailHtml))
+        val clean = SafeHtmlSanitizer.sanitize(emailHtml)
+        assertTrue(clean.contains("border-radius: 8px"))
+        assertTrue(clean.contains("color: #222222"))
+        assertTrue(clean.contains("https://example.com/news"))
+        assertTrue(!clean.contains("<script", ignoreCase = true))
+        assertTrue(!clean.contains("onclick=", ignoreCase = true))
+        assertTrue(!clean.contains("javascript:", ignoreCase = true))
+        assertTrue(!clean.contains("hermesinbox://", ignoreCase = true))
+        assertTrue(!clean.contains("@import", ignoreCase = true))
+        assertTrue(!clean.contains("evil.test", ignoreCase = true))
+
+        val doc = RichContentBuilder.buildDocument(emailHtml, darkTheme = true)
+        assertTrue(doc.contains("hermes-inbox-base"))
+        assertTrue(doc.contains("border-radius: 8px"))
     }
 }

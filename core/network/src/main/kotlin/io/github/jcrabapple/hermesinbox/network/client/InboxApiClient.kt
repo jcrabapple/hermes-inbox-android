@@ -143,6 +143,23 @@ class InboxApiClient(
 
     suspend fun getItem(id: Long): ItemDetailDto = get("/api/items/$id", ItemDetailDto.serializer())
 
+    suspend fun getItemFileText(id: Long, maxBytes: Int = 2_000_000): String =
+        withContext(Dispatchers.IO) {
+            val req = newRequest("/api/items/$id/file").get().build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw InboxHttpException(resp.code, resp.message)
+                }
+                val bytes = resp.body?.source()?.let { src ->
+                    src.request(maxBytes.toLong())
+                    val buf = src.buffer.clone()
+                    val count = minOf(buf.size, maxBytes.toLong())
+                    buf.readByteArray(count)
+                } ?: ByteArray(0)
+                String(bytes, Charsets.UTF_8)
+            }
+        }
+
     suspend fun updateItem(
         id: Long,
         read: Boolean? = null,
