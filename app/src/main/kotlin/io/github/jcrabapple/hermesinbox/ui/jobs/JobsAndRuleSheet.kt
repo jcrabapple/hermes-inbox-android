@@ -369,7 +369,7 @@ fun JobRuleBottomSheet(
                 OutlinedButton(
                     onClick = { onSave(buildJsonObject { put("mute_for", JsonPrimitive(secondsUntilNext0800())) }) },
                     modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text("Until 08:00") }
+                ) { Text("Until 8:00 AM") }
                 OutlinedButton(
                     onClick = { onSave(buildJsonObject { put("mute_for", JsonPrimitive(7 * 86400)) }) },
                     modifier = Modifier.heightIn(min = 48.dp),

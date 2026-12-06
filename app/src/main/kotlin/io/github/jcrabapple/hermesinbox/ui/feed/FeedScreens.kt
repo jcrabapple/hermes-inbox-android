@@ -64,6 +64,7 @@ import io.github.jcrabapple.hermesinbox.network.model.UsageResponse
 import io.github.jcrabapple.hermesinbox.ui.theme.LocalHermesColors
 import io.github.jcrabapple.hermesinbox.ui.theme.TabularMonoStyle
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -79,8 +80,13 @@ enum class InboxFilter(val label: String) {
 
 private fun formatShortTime(epochSec: Double): String {
     if (epochSec <= 0.0) return ""
-    val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-    return fmt.format(Date((epochSec * 1000.0).toLong()))
+    val date = Date((epochSec * 1000.0).toLong())
+    val itemCal = Calendar.getInstance().apply { time = date }
+    val nowCal = Calendar.getInstance()
+    val sameDay = itemCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR) &&
+        itemCal.get(Calendar.DAY_OF_YEAR) == nowCal.get(Calendar.DAY_OF_YEAR)
+    val pattern = if (sameDay) "h:mm a" else "MMM d, h:mm a"
+    return SimpleDateFormat(pattern, Locale.US).format(date)
 }
 
 @Composable

@@ -44,9 +44,32 @@ import io.github.jcrabapple.hermesinbox.push.NotificationChannels
 import io.github.jcrabapple.hermesinbox.sync.SyncHealthState
 import io.github.jcrabapple.hermesinbox.ui.theme.LocalHermesColors
 import io.github.jcrabapple.hermesinbox.ui.theme.TabularMonoStyle
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
-private fun formatMinutes(m: Int): String = String.format(Locale.US, "%02d:%02d", m / 60, m % 60)
+private fun formatMinutes(m: Int): String {
+    val hour24 = (m / 60) % 24
+    val min = m % 60
+    val amPm = if (hour24 < 12) "AM" else "PM"
+    val hour12 = when (val h = hour24 % 12) {
+        0 -> 12
+        else -> h
+    }
+    return String.format(Locale.US, "%d:%02d %s", hour12, min, amPm)
+}
+
+private fun formatEventTime(epochSec: Double): String {
+    if (epochSec <= 0.0) return ""
+    val date = Date((epochSec * 1000.0).toLong())
+    val itemCal = Calendar.getInstance().apply { time = date }
+    val nowCal = Calendar.getInstance()
+    val sameDay = itemCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR) &&
+        itemCal.get(Calendar.DAY_OF_YEAR) == nowCal.get(Calendar.DAY_OF_YEAR)
+    val pattern = if (sameDay) "h:mm a" else "MMM d, h:mm a"
+    return SimpleDateFormat(pattern, Locale.US).format(date)
+}
 
 @Composable
 fun RulesScreen(
@@ -186,9 +209,9 @@ fun RulesScreen(
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("00:00", style = TabularMonoStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("12:00", style = TabularMonoStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("24:00", style = TabularMonoStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("12 AM", style = TabularMonoStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("12 PM", style = TabularMonoStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("12 AM", style = TabularMonoStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     quietList.forEach { q ->
                         Text(
@@ -344,7 +367,7 @@ fun RulesScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "${ev.decision} · ${ev.reason} · ${ev.channel}",
+                            text = "${ev.decision} · ${ev.reason} · ${ev.channel} · ${formatEventTime(ev.createdAt)}",
                             style = TabularMonoStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
