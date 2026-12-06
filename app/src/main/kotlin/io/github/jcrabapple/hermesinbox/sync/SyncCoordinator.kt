@@ -43,6 +43,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import okhttp3.OkHttpClient
 
@@ -422,6 +423,30 @@ class SyncCoordinator(
             )
         )
         InboxWorkers.enqueueMutationFlush(context)
+    }
+
+    suspend fun queueBulkMarkRead(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        val srv = database.serverDao().getActive() ?: return
+        val nowMs = System.currentTimeMillis()
+        ids.chunked(500).forEachIndexed { idx, chunk ->
+            database.itemsDao().markAllRead(chunk)
+            val body = buildJsonObject {
+                put("action", JsonPrimitive("read"))
+                put("ids", buildJsonArray { chunk.forEach { add(JsonPrimitive(it)) } })
+            }.toString()
+            database.outboxDao().enqueue(
+                PendingMutationEntity(
+                    idempotencyKey = "bulk-read-$nowMs-$idx-${UUID.randomUUID()}",
+                    serverId = srv.serverId,
+                    endpoint = "/api/bulk",
+                    bodyJson = body,
+                    createdAtMs = nowMs,
+                )
+            )
+        }
+        InboxWorkers.enqueueMutationFlush(context)
+        runCatching { flushOutbox() }
     }
 
     suspend fun updateJobRule(profile: String, jobId: String, fields: JsonObject): Boolean {

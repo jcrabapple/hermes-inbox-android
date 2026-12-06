@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,6 +35,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -169,6 +172,7 @@ fun HermesInboxApp(
     var showUsage by remember { mutableStateOf(false) }
     var usageData by remember { mutableStateOf<UsageResponse?>(null) }
     var matrixPromptDismissed by remember { mutableStateOf(false) }
+    var confirmMarkAllRead by remember { mutableStateOf(false) }
 
     var hasNotifPerm by remember {
         mutableStateOf(
@@ -356,6 +360,16 @@ fun HermesInboxApp(
     }
 
     val isTablet = LocalConfiguration.current.screenWidthDp >= 600
+    val visibleUnreadIds = when (currentTab) {
+        TopTab.INBOX -> visibleInboxItems.filter { !it.read }.map { it.id }
+        TopTab.ACTIVITY -> activityItems.filter { !it.read }.map { it.id }
+        else -> emptyList()
+    }
+    val markAllScopeLabel = when (currentTab) {
+        TopTab.INBOX -> if (inboxFilter == InboxFilter.ALL) "Inbox" else inboxFilter.label
+        TopTab.ACTIVITY -> "Activity"
+        else -> ""
+    }
 
     Scaffold(
         topBar = {
@@ -373,6 +387,14 @@ fun HermesInboxApp(
                     )
                 },
                 actions = {
+                    if (visibleUnreadIds.isNotEmpty()) {
+                        IconButton(
+                            onClick = { confirmMarkAllRead = true },
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                        ) {
+                            Icon(Icons.Default.DoneAll, contentDescription = "Mark all read")
+                        }
+                    }
                     IconButton(onClick = { showSearch = true }, modifier = Modifier.minimumInteractiveComponentSize()) {
                         Icon(Icons.Default.Search, contentDescription = "Search")
                     }
@@ -488,6 +510,32 @@ fun HermesInboxApp(
                 }
             }
         }
+    }
+
+    if (confirmMarkAllRead && visibleUnreadIds.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { confirmMarkAllRead = false },
+            title = { Text("Mark all read?") },
+            text = {
+                Text("Mark ${visibleUnreadIds.size} unread item${if (visibleUnreadIds.size == 1) "" else "s"} in $markAllScopeLabel as read?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val ids = visibleUnreadIds
+                        confirmMarkAllRead = false
+                        scope.launch { sync.queueBulkMarkRead(ids) }
+                    },
+                ) {
+                    Text("Mark All Read")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmMarkAllRead = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     editingRuleJob?.let { targetJob ->
