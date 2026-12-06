@@ -68,17 +68,31 @@ class InboxDatabaseTest {
                     groupKey = "board-1", groupLabel = "Board 1",
                     profile = "default", ts = now + 20, rev = 4, lane = "results",
                 ),
+                ItemEntity(
+                    id = 5L, serverId = "srv1", source = "delivery",
+                    title = "Weekly HN Report", summary = "Top 10 Hacker News stories",
+                    body = "<h1>Weekly HN Report</h1><p>Top stories</p>",
+                    status = "digest", attention = false, noise = false,
+                    groupKey = "2af28ea3596d", groupLabel = "Weekly HN Report",
+                    profile = "default", ts = now + 30, rev = 5, lane = "results",
+                    extraJson = """{"mime":"text/html","category":"digest"}""",
+                ),
             )
         )
 
-        val results = db.itemsDao().observeResults(now + 20).first()
-        val kanban = db.itemsDao().observeKanban(now + 20).first()
-        val activity = db.itemsDao().observeActivity(now + 20).first()
+        val results = db.itemsDao().observeResults(now + 40).first()
+        val deliveries = db.itemsDao().observeDeliveries(now + 40).first()
+        val digestsOnly = db.itemsDao().observeDeliveriesByCategory("digest", now + 40).first()
+        val kanban = db.itemsDao().observeKanban(now + 40).first()
+        val activity = db.itemsDao().observeActivity(now + 40).first()
         assertEquals(listOf(3L, 1L), results.map { it.id })
+        assertEquals(listOf(5L), deliveries.map { it.id })
+        assertEquals(listOf(5L), digestsOnly.map { it.id })
         assertEquals(listOf(4L), kanban.map { it.id })
         assertEquals(listOf(2L), activity.map { it.id })
-        assertEquals(2, db.itemsDao().observeResultsUnreadCount(now + 20).first())
-        assertEquals(1, db.itemsDao().observeKanbanUnreadCount(now + 20).first())
+        assertEquals(2, db.itemsDao().observeResultsUnreadCount(now + 40).first())
+        assertEquals(1, db.itemsDao().observeDeliveriesUnreadCount(now + 40).first())
+        assertEquals(1, db.itemsDao().observeKanbanUnreadCount(now + 40).first())
 
         // FTS4 search finds across both lanes
         val hits = db.itemsDao().searchFts("Checksum*")

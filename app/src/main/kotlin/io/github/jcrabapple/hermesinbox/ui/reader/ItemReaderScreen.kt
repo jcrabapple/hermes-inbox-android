@@ -84,22 +84,22 @@ fun ItemReaderScreen(
     var forceLightPaper by remember { mutableStateOf(false) }
 
     val rawBody = item?.body.orEmpty().ifBlank { item?.summary.orEmpty() }
-    val isHtmlArtifact = remember(item?.source, item?.extraJson) {
-        item?.source == "artifact" && (
+    val isHtmlContent = remember(item?.source, item?.extraJson) {
+        (item?.source == "artifact" || item?.source == "delivery") && (
             item.extraJson.contains("text/html", ignoreCase = true) ||
                 item.extraJson.contains("image/svg+xml", ignoreCase = true)
             )
     }
-    val looksHtml = remember(rawBody, isHtmlArtifact) {
-        isHtmlArtifact || RichContentBuilder.looksLikeHtml(rawBody)
+    val looksHtml = remember(rawBody, isHtmlContent) {
+        isHtmlContent || RichContentBuilder.looksLikeHtml(rawBody)
     }
-    val htmlDocument = remember(rawBody, darkTheme, forceLightPaper, isHtmlArtifact) {
+    val htmlDocument = remember(rawBody, darkTheme, forceLightPaper, isHtmlContent) {
         if (rawBody.isBlank()) ""
         else RichContentBuilder.buildDocument(
             rawBody = rawBody,
             darkTheme = darkTheme,
             forceLightPaper = forceLightPaper,
-            forceHtml = isHtmlArtifact,
+            forceHtml = isHtmlContent,
         )
     }
     val webBgArgb = if (darkTheme && !forceLightPaper) {

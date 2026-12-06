@@ -78,6 +78,15 @@ enum class InboxFilter(val label: String) {
     ARCHIVE("Archive"),
 }
 
+enum class DigestsFilter(val label: String) {
+    ALL("All"),
+    DIGEST("Digests"),
+    REPORT("Reports"),
+    BRIEFING("Briefings"),
+    STARRED("Starred"),
+    ARCHIVE("Archive"),
+}
+
 private fun formatShortTime(epochSec: Double): String {
     if (epochSec <= 0.0) return ""
     val date = Date((epochSec * 1000.0).toLong())
@@ -235,6 +244,220 @@ fun InboxScreen(
                         onToggleRead = { onToggleRead(item) },
                         onArchive = { onArchiveItem(item) },
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DigestsScreen(
+    items: List<ItemEntity>,
+    activeFilter: DigestsFilter,
+    onSelectFilter: (DigestsFilter) -> Unit,
+    onOpenItem: (Long) -> Unit,
+    onToggleRead: (ItemEntity) -> Unit,
+    onArchiveItem: (ItemEntity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val screenWidth = LocalConfiguration.current.screenWidthDp
+    val hPad = if (screenWidth < 360) 12.dp else 16.dp
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = hPad, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DigestsFilter.entries.forEach { filter ->
+                FilterChip(
+                    selected = activeFilter == filter,
+                    onClick = { onSelectFilter(filter) },
+                    label = { Text(filter.label, maxLines = 1, softWrap = false) },
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = hPad, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (items.isEmpty()) {
+                item(key = "empty-digests") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "No delivered reports in ${activeFilter.label}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Delivered digests and HTML/Markdown reports land here — separate from cron delivery confirmations in Inbox.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "Deliver from Hermes Agent with --deliver hermes_inbox:digest, the hermes_inbox_deliver tool, or hermes-inbox deliver.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(items, key = { it.id }) { item ->
+                    DigestItemCard(
+                        item = item,
+                        onClick = { onOpenItem(item.id) },
+                        onToggleRead = { onToggleRead(item) },
+                        onArchive = { onArchiveItem(item) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DigestItemCard(
+    item: ItemEntity,
+    onClick: () -> Unit,
+    onToggleRead: () -> Unit,
+    onArchive: () -> Unit,
+) {
+    val ext = LocalHermesColors.current
+    val isHtml = remember(item.extraJson) {
+        item.extraJson.contains("text/html", ignoreCase = true) ||
+            item.extraJson.contains("image/svg+xml", ignoreCase = true)
+    }
+    val categoryLabel = remember(item.status) {
+        when (item.status.lowercase()) {
+            "digest" -> "Digest"
+            "briefing" -> "Briefing"
+            "alert" -> "Alert"
+            "report" -> "Report"
+            else -> "Delivered"
+        }
+    }
+    val timeLabel = remember(item.ts) { formatShortTime(item.ts) }
+    val borderColor = if (item.attention) ext.error else MaterialTheme.colorScheme.outlineVariant
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (item.read) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!item.read) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (item.attention) ext.error.copy(alpha = 0.16f) else MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = categoryLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (item.attention) ext.error else MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+                if (isHtml) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            text = "HTML",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = item.groupLabel.ifBlank { categoryLabel },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = timeLabel,
+                    style = TabularMonoStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+
+            Text(
+                text = item.title.ifBlank { item.groupLabel },
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = if (item.read) FontWeight.Medium else FontWeight.SemiBold,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            if (item.summary.isNotBlank() && item.summary != item.title) {
+                Text(
+                    text = item.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = onToggleRead,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(if (item.read) "Mark Unread" else "Mark Read")
+                }
+                if (!item.archived) {
+                    TextButton(
+                        onClick = onArchive,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Archive")
+                    }
                 }
             }
         }

@@ -204,9 +204,10 @@ private fun JobCard(
                     color = if (job.failureStreak >= 2) ext.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (externalTargets.isNotEmpty()) {
+                    val prettyTargets = externalTargets.map { if (it == "hermes_inbox") "Hermes Inbox" else it }
                     Text(
-                        text = "Also notifies: ${externalTargets.joinToString(", ")}" +
-                            if (job.deliversToInbox) " + Hermes Inbox" else "",
+                        text = "Delivers to: ${prettyTargets.joinToString(", ")}" +
+                            if (job.deliversToInbox) " + Hermes Core Inbox" else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )

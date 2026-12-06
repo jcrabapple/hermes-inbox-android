@@ -41,11 +41,38 @@ interface ServerDao {
 interface ItemsDao {
     @Query(
         """SELECT * FROM items
-           WHERE lane = 'results' AND source != 'kanban' AND archived = 0
+           WHERE lane = 'results' AND source NOT IN ('kanban', 'delivery') AND archived = 0
              AND (snoozedUntil IS NULL OR snoozedUntil <= :nowEpoch)
            ORDER BY ts DESC, id DESC"""
     )
     fun observeResults(nowEpoch: Double): Flow<List<ItemEntity>>
+
+    @Query(
+        """SELECT * FROM items
+           WHERE source = 'delivery' AND archived = 0
+             AND (snoozedUntil IS NULL OR snoozedUntil <= :nowEpoch)
+           ORDER BY ts DESC, id DESC"""
+    )
+    fun observeDeliveries(nowEpoch: Double): Flow<List<ItemEntity>>
+
+    @Query(
+        """SELECT * FROM items
+           WHERE source = 'delivery' AND status = :category AND archived = 0
+             AND (snoozedUntil IS NULL OR snoozedUntil <= :nowEpoch)
+           ORDER BY ts DESC, id DESC"""
+    )
+    fun observeDeliveriesByCategory(category: String, nowEpoch: Double): Flow<List<ItemEntity>>
+
+    @Query(
+        """SELECT * FROM items
+           WHERE source = 'delivery' AND starred = 1
+             AND (snoozedUntil IS NULL OR snoozedUntil <= :nowEpoch)
+           ORDER BY ts DESC, id DESC"""
+    )
+    fun observeStarredDeliveries(nowEpoch: Double): Flow<List<ItemEntity>>
+
+    @Query("SELECT * FROM items WHERE source = 'delivery' AND archived = 1 ORDER BY ts DESC, id DESC")
+    fun observeArchivedDeliveries(): Flow<List<ItemEntity>>
 
     @Query(
         """SELECT * FROM items
@@ -98,10 +125,17 @@ interface ItemsDao {
 
     @Query(
         """SELECT COUNT(*) FROM items
-           WHERE lane = 'results' AND source != 'kanban' AND archived = 0 AND read = 0
+           WHERE lane = 'results' AND source NOT IN ('kanban', 'delivery') AND archived = 0 AND read = 0
              AND (snoozedUntil IS NULL OR snoozedUntil <= :nowEpoch)"""
     )
     fun observeResultsUnreadCount(nowEpoch: Double): Flow<Int>
+
+    @Query(
+        """SELECT COUNT(*) FROM items
+           WHERE source = 'delivery' AND archived = 0 AND read = 0
+             AND (snoozedUntil IS NULL OR snoozedUntil <= :nowEpoch)"""
+    )
+    fun observeDeliveriesUnreadCount(nowEpoch: Double): Flow<Int>
 
     @Query(
         """SELECT COUNT(*) FROM items

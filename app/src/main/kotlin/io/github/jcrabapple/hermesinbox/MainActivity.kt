@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Inbox
@@ -56,6 +57,8 @@ import io.github.jcrabapple.hermesinbox.network.model.UsageResponse
 import io.github.jcrabapple.hermesinbox.push.NotificationChannels
 import io.github.jcrabapple.hermesinbox.push.UnifiedPushTransport
 import io.github.jcrabapple.hermesinbox.ui.feed.ActivityScreen
+import io.github.jcrabapple.hermesinbox.ui.feed.DigestsFilter
+import io.github.jcrabapple.hermesinbox.ui.feed.DigestsScreen
 import io.github.jcrabapple.hermesinbox.ui.feed.InboxFilter
 import io.github.jcrabapple.hermesinbox.ui.feed.InboxScreen
 import io.github.jcrabapple.hermesinbox.ui.feed.SearchOverlay
@@ -74,6 +77,7 @@ import kotlinx.serialization.json.buildJsonObject
 
 enum class TopTab(val label: String) {
     INBOX("Inbox"),
+    DIGESTS("Digests"),
     ACTIVITY("Activity"),
     JOBS("Jobs"),
     RULES("Rules"),
@@ -84,6 +88,7 @@ sealed class DeepLinkTarget {
     data class OpenJob(val profile: String, val jobId: String) : DeepLinkTarget()
     data class OpenPair(val url: String, val code: String) : DeepLinkTarget()
     data object OpenInbox : DeepLinkTarget()
+    data object OpenDigests : DeepLinkTarget()
 }
 
 fun parseDeepLink(uri: Uri?): DeepLinkTarget? {
@@ -96,7 +101,8 @@ fun parseDeepLink(uri: Uri?): DeepLinkTarget? {
             val (u, c) = parsePairingUri(uri.toString())
             DeepLinkTarget.OpenPair(u.orEmpty(), c.orEmpty())
         }
-        "digest", "inbox" -> DeepLinkTarget.OpenInbox
+        "digest", "digests", "delivery", "deliveries" -> DeepLinkTarget.OpenDigests
+        "inbox" -> DeepLinkTarget.OpenInbox
         else -> null
     }
 }
@@ -163,6 +169,7 @@ fun HermesInboxApp(
 
     var currentTab by remember { mutableStateOf(TopTab.INBOX) }
     var inboxFilter by remember { mutableStateOf(InboxFilter.ALL) }
+    var digestsFilter by remember { mutableStateOf(DigestsFilter.ALL) }
     var jobsFilter by remember { mutableStateOf(JobsFilter.ALL) }
     var openItemId by remember { mutableStateOf<Long?>(null) }
     var editingRuleJob by remember { mutableStateOf<JobEntity?>(null) }
@@ -208,6 +215,11 @@ fun HermesInboxApp(
                 openItemId = null
                 onConsumeDeepLink()
             }
+            DeepLinkTarget.OpenDigests -> {
+                currentTab = TopTab.DIGESTS
+                openItemId = null
+                onConsumeDeepLink()
+            }
             null -> Unit
         }
     }
@@ -233,6 +245,12 @@ fun HermesInboxApp(
 
     val nowEpoch = remember(syncHealth.lastSyncMs) { System.currentTimeMillis() / 1000.0 }
     val resultsItems by db.itemsDao().observeResults(nowEpoch).collectAsState(initial = emptyList())
+    val allDeliveries by db.itemsDao().observeDeliveries(nowEpoch).collectAsState(initial = emptyList())
+    val digestDeliveries by db.itemsDao().observeDeliveriesByCategory("digest", nowEpoch).collectAsState(initial = emptyList())
+    val reportDeliveries by db.itemsDao().observeDeliveriesByCategory("report", nowEpoch).collectAsState(initial = emptyList())
+    val briefingDeliveries by db.itemsDao().observeDeliveriesByCategory("briefing", nowEpoch).collectAsState(initial = emptyList())
+    val starredDeliveries by db.itemsDao().observeStarredDeliveries(nowEpoch).collectAsState(initial = emptyList())
+    val archivedDeliveries by db.itemsDao().observeArchivedDeliveries().collectAsState(initial = emptyList())
     val kanbanItems by db.itemsDao().observeKanban(nowEpoch).collectAsState(initial = emptyList())
     val attentionItems by db.itemsDao().observeAttention(nowEpoch).collectAsState(initial = emptyList())
     val fileItems by db.itemsDao().observeFiles(nowEpoch).collectAsState(initial = emptyList())
@@ -241,6 +259,7 @@ fun HermesInboxApp(
     val archivedItems by db.itemsDao().observeArchived().collectAsState(initial = emptyList())
     val activityItems by db.itemsDao().observeActivity(nowEpoch).collectAsState(initial = emptyList())
     val unreadResultsCount by db.itemsDao().observeResultsUnreadCount(nowEpoch).collectAsState(initial = 0)
+    val unreadDeliveriesCount by db.itemsDao().observeDeliveriesUnreadCount(nowEpoch).collectAsState(initial = 0)
     val kanbanUnreadCount by db.itemsDao().observeKanbanUnreadCount(nowEpoch).collectAsState(initial = 0)
     val attentionUnreadCount by db.itemsDao().observeAttentionUnreadCount(nowEpoch).collectAsState(initial = 0)
     val jobs by db.jobsDao().observeAll().collectAsState(initial = emptyList())
@@ -256,6 +275,14 @@ fun HermesInboxApp(
         InboxFilter.STARRED -> starredItems
         InboxFilter.SNOOZED -> snoozedItems
         InboxFilter.ARCHIVE -> archivedItems
+    }
+    val visibleDigestItems = when (digestsFilter) {
+        DigestsFilter.ALL -> allDeliveries
+        DigestsFilter.DIGEST -> digestDeliveries
+        DigestsFilter.REPORT -> reportDeliveries
+        DigestsFilter.BRIEFING -> briefingDeliveries
+        DigestsFilter.STARRED -> starredDeliveries
+        DigestsFilter.ARCHIVE -> archivedDeliveries
     }
 
     val matrixImmediateJobs = remember(jobs, matrixPromptDismissed) {
@@ -362,11 +389,13 @@ fun HermesInboxApp(
     val isTablet = LocalConfiguration.current.screenWidthDp >= 600
     val visibleUnreadIds = when (currentTab) {
         TopTab.INBOX -> visibleInboxItems.filter { !it.read }.map { it.id }
+        TopTab.DIGESTS -> visibleDigestItems.filter { !it.read }.map { it.id }
         TopTab.ACTIVITY -> activityItems.filter { !it.read }.map { it.id }
         else -> emptyList()
     }
     val markAllScopeLabel = when (currentTab) {
         TopTab.INBOX -> if (inboxFilter == InboxFilter.ALL) "Inbox" else inboxFilter.label
+        TopTab.DIGESTS -> if (digestsFilter == DigestsFilter.ALL) "Digests" else digestsFilter.label
         TopTab.ACTIVITY -> "Activity"
         else -> ""
     }
@@ -378,6 +407,7 @@ fun HermesInboxApp(
                     Text(
                         text = when (currentTab) {
                             TopTab.INBOX -> if (unreadResultsCount > 0) "Inbox ($unreadResultsCount)" else "Inbox"
+                            TopTab.DIGESTS -> if (unreadDeliveriesCount > 0) "Digests ($unreadDeliveriesCount)" else "Digests"
                             TopTab.ACTIVITY -> "Activity"
                             TopTab.JOBS -> "Jobs (${jobs.size})"
                             TopTab.RULES -> "Rules"
@@ -411,7 +441,7 @@ fun HermesInboxApp(
                         NavigationBarItem(
                             selected = currentTab == tab,
                             onClick = { currentTab = tab },
-                            icon = { TabIcon(tab, unreadResultsCount, brokenJobsCount) },
+                            icon = { TabIcon(tab, unreadResultsCount, unreadDeliveriesCount, brokenJobsCount) },
                             label = { Text(tab.label, maxLines = 1, softWrap = false) },
                         )
                     }
@@ -426,7 +456,7 @@ fun HermesInboxApp(
                         NavigationRailItem(
                             selected = currentTab == tab,
                             onClick = { currentTab = tab },
-                            icon = { TabIcon(tab, unreadResultsCount, brokenJobsCount) },
+                            icon = { TabIcon(tab, unreadResultsCount, unreadDeliveriesCount, brokenJobsCount) },
                             label = { Text(tab.label, maxLines = 1, softWrap = false) },
                         )
                     }
@@ -456,6 +486,18 @@ fun HermesInboxApp(
                             currentTab = TopTab.JOBS
                         },
                         onDismissMatrixPrompt = { matrixPromptDismissed = true },
+                        onOpenItem = { openItemId = it },
+                        onToggleRead = { itRow ->
+                            scope.launch { sync.queueItemMutation(itRow.id, read = !itRow.read) }
+                        },
+                        onArchiveItem = { itRow ->
+                            scope.launch { sync.queueItemMutation(itRow.id, archived = true) }
+                        },
+                    )
+                    TopTab.DIGESTS -> DigestsScreen(
+                        items = visibleDigestItems,
+                        activeFilter = digestsFilter,
+                        onSelectFilter = { digestsFilter = it },
                         onOpenItem = { openItemId = it },
                         onToggleRead = { itRow ->
                             scope.launch { sync.queueItemMutation(itRow.id, read = !itRow.read) }
@@ -553,10 +595,13 @@ fun HermesInboxApp(
 }
 
 @Composable
-private fun TabIcon(tab: TopTab, unreadInbox: Int, brokenJobs: Int) {
+private fun TabIcon(tab: TopTab, unreadInbox: Int, unreadDigests: Int, brokenJobs: Int) {
     when (tab) {
         TopTab.INBOX -> BadgedBox(badge = { if (unreadInbox > 0) Badge { Text(unreadInbox.toString()) } }) {
             Icon(Icons.Default.Inbox, contentDescription = "Inbox")
+        }
+        TopTab.DIGESTS -> BadgedBox(badge = { if (unreadDigests > 0) Badge { Text(unreadDigests.toString()) } }) {
+            Icon(Icons.AutoMirrored.Filled.Article, contentDescription = "Digests")
         }
         TopTab.ACTIVITY -> Icon(Icons.Default.ListAlt, contentDescription = "Activity")
         TopTab.JOBS -> BadgedBox(badge = { if (brokenJobs > 0) Badge() }) {
