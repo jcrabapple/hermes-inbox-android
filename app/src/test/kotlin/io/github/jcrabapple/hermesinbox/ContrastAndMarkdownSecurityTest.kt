@@ -1,0 +1,119 @@
+package io.github.jcrabapple.hermesinbox
+
+import android.net.Uri
+import androidx.compose.ui.graphics.Color
+import io.github.jcrabapple.hermesinbox.network.model.PushPayloadDto
+import io.github.jcrabapple.hermesinbox.network.model.PushPayloadJobDto
+import io.github.jcrabapple.hermesinbox.push.InboxNotificationPoster
+import io.github.jcrabapple.hermesinbox.ui.reader.MarkdownBlock
+import io.github.jcrabapple.hermesinbox.ui.reader.SafeMarkdownParser
+import io.github.jcrabapple.hermesinbox.ui.theme.DarkColorScheme
+import io.github.jcrabapple.hermesinbox.ui.theme.DarkExtendedColors
+import io.github.jcrabapple.hermesinbox.ui.theme.LightColorScheme
+import io.github.jcrabapple.hermesinbox.ui.theme.LightExtendedColors
+import io.github.jcrabapple.hermesinbox.ui.theme.TabularMonoStyle
+import kotlin.math.pow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ContrastAndMarkdownSecurityTest {
+
+    private fun luminance(c: Color): Double {
+        fun lin(v: Float): Double {
+            val d = v.toDouble()
+            return if (d <= 0.03928) d / 12.92 else ((d + 0.055) / 1.055).pow(2.4)
+        }
+        return 0.2126 * lin(c.red) + 0.7152 * lin(c.green) + 0.0722 * lin(c.blue)
+    }
+
+    private fun contrastRatio(fg: Color, bg: Color): Double {
+        val l1 = luminance(fg)
+        val l2 = luminance(bg)
+        val hi = maxOf(l1, l2)
+        val lo = minOf(l1, l2)
+        return (hi + 0.05) / (lo + 0.05)
+    }
+
+    @Test
+    fun ui03_wcagContrastPassesForDarkAndLightPalettes() {
+        val checks = listOf(
+            // Dark palette
+            Triple("dark onBackground/background", DarkColorScheme.onBackground to DarkColorScheme.background, 7.0),
+            Triple("dark onSurface/surface", DarkColorScheme.onSurface to DarkColorScheme.surface, 7.0),
+            Triple("dark onSurface/surfaceContainer", DarkColorScheme.onSurface to DarkColorScheme.surfaceContainer, 7.0),
+            Triple("dark onSurfaceVariant/surfaceContainer", DarkColorScheme.onSurfaceVariant to DarkColorScheme.surfaceContainer, 4.5),
+            Triple("dark primary/surfaceContainer", DarkColorScheme.primary to DarkColorScheme.surfaceContainer, 4.5),
+            Triple("dark onPrimary/primary", DarkColorScheme.onPrimary to DarkColorScheme.primary, 4.5),
+            Triple("dark ok/okContainer", DarkExtendedColors.ok to DarkExtendedColors.okContainer, 4.5),
+            Triple("dark warn/warnContainer", DarkExtendedColors.warn to DarkExtendedColors.warnContainer, 4.5),
+            Triple("dark error/errorContainer", DarkExtendedColors.error to DarkExtendedColors.errorContainer, 4.5),
+            Triple("dark diffAdded", DarkExtendedColors.diffAddedText to DarkExtendedColors.diffAddedBg, 4.5),
+            Triple("dark diffRemoved", DarkExtendedColors.diffRemovedText to DarkExtendedColors.diffRemovedBg, 4.5),
+            Triple("dark hairline/surface", DarkExtendedColors.hairline to DarkColorScheme.surface, 3.0),
+            // Light palette
+            Triple("light onBackground/background", LightColorScheme.onBackground to LightColorScheme.background, 7.0),
+            Triple("light onSurface/surface", LightColorScheme.onSurface to LightColorScheme.surface, 7.0),
+            Triple("light onSurface/surfaceContainer", LightColorScheme.onSurface to LightColorScheme.surfaceContainer, 7.0),
+            Triple("light onSurfaceVariant/surfaceContainer", LightColorScheme.onSurfaceVariant to LightColorScheme.surfaceContainer, 4.5),
+            Triple("light primary/surfaceContainer", LightColorScheme.primary to LightColorScheme.surfaceContainer, 4.5),
+            Triple("light onPrimary/primary", LightColorScheme.onPrimary to LightColorScheme.primary, 4.5),
+            Triple("light ok/okContainer", LightExtendedColors.ok to LightExtendedColors.okContainer, 4.5),
+            Triple("light warn/warnContainer", LightExtendedColors.warn to LightExtendedColors.warnContainer, 4.5),
+            Triple("light error/errorContainer", LightExtendedColors.error to LightExtendedColors.errorContainer, 4.5),
+            Triple("light diffAdded", LightExtendedColors.diffAddedText to LightExtendedColors.diffAddedBg, 4.5),
+            Triple("light diffRemoved", LightExtendedColors.diffRemovedText to LightExtendedColors.diffRemovedBg, 4.5),
+            Triple("light hairline/surface", LightExtendedColors.hairline to LightColorScheme.surface, 3.0),
+        )
+        for ((name, pair, minRatio) in checks) {
+            val ratio = contrastRatio(pair.first, pair.second)
+            assertTrue("$name contrast %.2f < %.1f".format(ratio, minRatio), ratio >= minRatio)
+        }
+        assertEquals("tnum", TabularMonoStyle.fontFeatureSettings)
+    }
+
+    @Test
+    fun shd06_markdownBlocksUntrustedSchemesAndHtmlExecution() {
+        assertNull(SafeMarkdownParser.sanitizeExternalUrl("javascript:alert(1)"))
+        assertNull(SafeMarkdownParser.sanitizeExternalUrl("file:///etc/passwd"))
+        assertNull(SafeMarkdownParser.sanitizeExternalUrl("hermesinbox://item/42"))
+        assertNull(SafeMarkdownParser.sanitizeExternalUrl("intent://foo"))
+        assertEquals("https://example.com/report", SafeMarkdownParser.sanitizeExternalUrl("https://example.com/report"))
+
+        val md = """
+            # Report
+            <script>alert(1)</script>
+            [bad](javascript:alert(1)) [internal](hermesinbox://item/1) [good](https://example.com/ok)
+        """.trimIndent()
+        val blocks = SafeMarkdownParser.parseBlocks(md)
+        val links = blocks.filterIsInstance<MarkdownBlock.Paragraph>()
+            .flatMap { it.spans }
+            .mapNotNull { it.safeUrl }
+        assertEquals(listOf("https://example.com/ok"), links)
+    }
+
+    @Test
+    fun shd01_shd02_distinctDeepLinkUrisAndRouting() {
+        val u1 = InboxNotificationPoster.buildDeepLinkUri(
+            PushPayloadDto(id = 1, kind = "ok", title = "A", item = 101L)
+        )
+        val u2 = InboxNotificationPoster.buildDeepLinkUri(
+            PushPayloadDto(id = 2, kind = "ok", title = "B", item = 102L)
+        )
+        assertNotEquals(u1, u2)
+        assertEquals(DeepLinkTarget.OpenItem(101L), parseDeepLink(u1))
+
+        val uJob = InboxNotificationPoster.buildDeepLinkUri(
+            PushPayloadDto(id = 3, kind = "job_overdue", title = "Late", job = PushPayloadJobDto("default", "job-1", "J1"))
+        )
+        assertEquals(DeepLinkTarget.OpenJob("default", "job-1"), parseDeepLink(uJob))
+
+        val uPair = Uri.parse("hermesinbox://pair?url=https%3A%2F%2Finbox.example.com&code=hp_abc123")
+        assertEquals(DeepLinkTarget.OpenPair("https://inbox.example.com", "hp_abc123"), parseDeepLink(uPair))
+    }
+}
